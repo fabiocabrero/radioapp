@@ -8,3 +8,4 @@ log.db
 build/
 dist/
 installer/Output/
+ic7300/native/libft8.*

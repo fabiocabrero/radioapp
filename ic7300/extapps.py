@@ -107,9 +107,15 @@ def find(app: ExtApp, custom: str = "") -> Optional[Path]:
             if Path(hit).is_file():
                 return Path(hit)
     for exe in app.exe:
-        found = shutil.which(exe)
-        if found:
-            return Path(found)
+        for name in (exe,) if sys.platform == "win32" else (exe, exe.removesuffix(".exe")):
+            found = shutil.which(name)
+            if found:
+                return Path(found)
+            if sys.platform == "darwin":  # o executável dentro do pacote, em qualquer caixa
+                stem = name.removesuffix(".exe").lower()
+                for hit in glob.glob("/Applications/*.app/Contents/MacOS/*"):
+                    if Path(hit).name.lower() == stem:
+                        return Path(hit)
     return None
 
 

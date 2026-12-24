@@ -50,10 +50,12 @@ BRANDS = ("Icom", "Yaesu", "Kenwood")
 
 def find_rigctld(extra: tuple[str, ...] = ()) -> Optional[Path]:
     """Procura o rigctld do Hamlib (o do WSJT-X serve), em pastas conhecidas e no PATH."""
-    names = ("rigctld.exe", "rigctld-wsjtx.exe", "rigctld")
+    names = ("rigctld.exe", "rigctld-wsjtx.exe", "rigctld", "rigctld-wsjtx")
     dirs = list(extra) + ["C:/WSJT/wsjtx/bin", "C:/Program Files*/wsjt*/wsjtx/bin", "C:/Program Files*/WSJT-X/bin",
                           "C:/Program Files*/Hamlib*/bin", "C:/Hamlib*/bin", "C:/Program Files*/JS8Call/bin",
                           "C:/Program Files*/Fldigi*", "C:/Program Files*/FreeDV*/bin"]
+    if os.name != "nt":
+        dirs += ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/Applications/wsjtx.app/Contents/MacOS"]
     for d in dirs:
         for folder in glob.glob(d):
             for n in names:
