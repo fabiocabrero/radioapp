@@ -120,7 +120,7 @@ Testado com o cliente Hamlib 4 que acompanha o WSJT-X (frequência, modo, PTT, n
 
 ## Gerar os executáveis
 
-O GitHub Actions (`.github/workflows/release.yml`) testa e monta os pacotes dos três sistemas. Uma tag `v*` publica a versão com os
+O GitHub Actions (`.github/workflows/release.yml`) testa e monta os pacotes dos três sistemas. Um `__version__` novo na `main` publica a versão, com os
 arquivos e o `SHA256SUMS.txt`. No próprio computador: `pip install pyinstaller ziglang`, `python build_native.py` e `python installer/build.py`.
 
 ## Instalador para Windows

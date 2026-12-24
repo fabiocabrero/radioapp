@@ -1,14 +1,35 @@
-# Testa e monta os executáveis para Windows, macOS e Linux. Uma tag v* publica a versão com os arquivos.
+# Testa e monta os executáveis para Windows, macOS e Linux. Um número de versão novo em ic7300/__init__.py, na main, publica a versão com os arquivos.
 name: executáveis
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: executaveis-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      nova: ${{ steps.v.outputs.nova }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' ic7300/__init__.py)"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "versão inválida: '$v'"; exit 1; }
+          publicadas="$(gh release list --limit 500 --json tagName --jq '.[].tagName')"
+          if grep -qxF "v$v" <<< "$publicadas"; then nova=false; else nova=true; fi
+          echo "versao=$v" >> "$GITHUB_OUTPUT"; echo "nova=$nova" >> "$GITHUB_OUTPUT"; echo "versão $v, nova: $nova"
   montar:
+    needs: versao
+    if: github.event_name != 'push' || needs.versao.outputs.nova == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -65,8 +86,8 @@ jobs:
           path: installer/Output/*
           if-no-files-found: error
   publicar:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: montar
+    if: github.event_name == 'push' && needs.versao.outputs.nova == 'true'
+    needs: [versao, montar]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -78,6 +99,7 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.versao.outputs.versao }}
         run: |
           cd pacotes && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" * --prerelease --title "IC-7300 Station ${GITHUB_REF_NAME#v} (versão de teste)" --notes-file "../docs/RELEASE-${GITHUB_REF_NAME#v}.md"
+          gh release create "v$VERSAO" * --target "$GITHUB_SHA" --prerelease --title "IC-7300 Station $VERSAO (versão de teste)" --notes-file "../docs/RELEASE-$VERSAO.md"
