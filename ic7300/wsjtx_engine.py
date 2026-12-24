@@ -22,7 +22,8 @@ from .ftengine import Decimator4
 
 SAMPLE_RATE = 12000
 BIN_CANDIDATES = [r"C:\WSJT\wsjtx\bin", r"C:\Program Files\wsjtx\bin", r"C:\Program Files (x86)\wsjtx\bin",
-                  r"C:\Program Files\WSJT-X\bin", r"C:\WSJT\bin"]
+                  r"C:\Program Files\WSJT-X\bin", r"C:\WSJT\bin",
+                  "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/Applications/wsjtx.app/Contents/MacOS"]
 
 # flag do jt9, períodos aceitos (s), período padrão
 MODES = {
@@ -49,10 +50,15 @@ class Decode:
     start: float = 0.0  # época UTC do início do slot
 
 
+def _exe(folder: Path, name: str) -> Path:
+    p = folder / (name + ".exe")
+    return p if p.exists() else folder / name
+
+
 def find_bin(custom: str = "") -> Optional[Path]:
     for cand in ([custom] if custom else []) + BIN_CANDIDATES:
         p = Path(cand)
-        if (p / "jt9.exe").exists():
+        if (p / "jt9.exe").exists() or (p / "jt9").exists():
             return p
     return None
 
@@ -105,10 +111,10 @@ def decode(mode: str, samples: np.ndarray, start_epoch: float, period: int, bin_
         wav = Path(tmp) / f"{when:%y%m%d_%H%M}.wav"
         write_wav(wav, samples)
         if mode == "WSPR":
-            out = _run([str(bin_dir / "wsprd.exe"), "-f", f"{dial_mhz:.6f}", "-a", tmp, str(wav)], tmp, timeout)
+            out = _run([str(_exe(bin_dir, "wsprd")), "-f", f"{dial_mhz:.6f}", "-a", tmp, str(wav)], tmp, timeout)
             return parse_wsprd(out, start_epoch)
         flag = MODES[mode][0]
-        cmd = [str(bin_dir / "jt9.exe"), flag, "-p", str(period), "-f", str(rx_freq), "-F", str(tolerance),
+        cmd = [str(_exe(bin_dir, "jt9")), flag, "-p", str(period), "-f", str(rx_freq), "-F", str(tolerance),
                "-d", str(depth), "-L", "200", "-H", "3000", "-a", tmp, "-t", tmp]
         if mode == "Q65":
             cmd += ["-b", q65_submode]

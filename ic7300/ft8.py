@@ -1,7 +1,8 @@
-"""FT8/FT4: decodificação e geração de áudio via ft8_lib (ft8.dll, ctypes)."""
+"""FT8/FT4: decodificação e geração de áudio via ft8_lib (ctypes; ft8.dll, libft8.so ou libft8.dylib)."""
 from __future__ import annotations
 
 import ctypes
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -10,7 +11,8 @@ import numpy as np
 
 SAMPLE_RATE = 12000
 SLOT_SECONDS = {"FT8": 15.0, "FT4": 7.5}
-_DLL = Path(__file__).parent / "native" / "ft8.dll"
+_LIB_NAME = {"win32": "ft8.dll", "darwin": "libft8.dylib"}.get(sys.platform, "libft8.so")
+_DLL = Path(__file__).parent / "native" / _LIB_NAME
 _lib: Optional[ctypes.CDLL] = None
 
 

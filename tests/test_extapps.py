@@ -1,5 +1,7 @@
 import sys
 
+import pytest
+
 from ic7300 import extapps
 
 
@@ -13,6 +15,7 @@ def test_catalog_is_consistent():
     assert extapps.by_key("wsjtx").needs_rigctl and not extapps.by_key("vara_hf").needs_rigctl
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="%LOCALAPPDATA% só existe no Windows")
 def test_find_prefers_custom_path_then_globs_then_path(tmp_path, monkeypatch):
     app = extapps.by_key("varac")
     assert extapps.find(app, "") is None or extapps.find(app, "").name.lower() == "varac.exe"
@@ -52,3 +55,10 @@ def test_launch_runs_detached_in_the_programs_folder(tmp_path, monkeypatch):
     assert calls["args"] == [str(exe)] and calls["kw"]["cwd"] == str(tmp_path)
     if sys.platform == "win32":
         assert calls["kw"]["creationflags"] & extapps.subprocess.DETACHED_PROCESS
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="nomes sem .exe")
+def test_find_accepts_name_without_exe_on_unix(tmp_path, monkeypatch):
+    monkeypatch.setattr(extapps, "glob", type("G", (), {"glob": staticmethod(lambda p: [])}))
+    monkeypatch.setattr(extapps.shutil, "which", lambda n: "/usr/bin/wsjtx" if n == "wsjtx" else None)
+    assert str(extapps.find(extapps.by_key("wsjtx"))) == "/usr/bin/wsjtx"

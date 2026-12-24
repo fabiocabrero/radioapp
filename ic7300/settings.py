@@ -1,15 +1,24 @@
-"""Configurações do usuário, salvas em %APPDATA%/IC7300App/settings.json."""
+"""Configurações do usuário: settings.json na pasta IC7300App (%APPDATA%, ~/Library/Application Support ou ~/.config)."""
 from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
+def _user_base() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA", Path.home()))
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
 def app_dir() -> Path:
     override = os.environ.get("IC7300_APPDATA")  # pasta alternativa (testes, instalação portátil)
-    base = Path(override) if override else Path(os.environ.get("APPDATA", Path.home())) / "IC7300App"
+    base = Path(override) if override else _user_base() / "IC7300App"
     base.mkdir(parents=True, exist_ok=True)
     return base
 

@@ -1,13 +1,13 @@
 # IC-7300 Station — Guia rápido
 
-Versão 0.2.0 (fase de testes) · Autor: Fabio Cabrero, PR2FAB · https://github.com/fabiocabrero/radioapp
+Versão 0.3.0 (fase de testes) · Autor: Fabio Cabrero, PR2FAB · https://github.com/fabiocabrero/radioapp
 
 ## 1. Proposta
 
 **Um app de radioamadores, para radioamadores, aberto e completo:** centraliza as informações e elimina as longas buscas em
 sopas de letrinhas e a instalação e o uso de um aplicativo para cada coisa. (Texto completo em Apps > Sobre e log.)
 
-O IC-7300 não aceita firmware de terceiros. Este app roda no PC (Windows) e usa o cabo USB do rádio (CI-V e áudio)
+O IC-7300 não aceita firmware de terceiros. Este app roda no computador (Windows, macOS ou Linux) e usa o cabo USB do rádio (CI-V e áudio)
 para reunir numa só janela o que normalmente exige vários programas: controle do rádio, espectro, modos digitais,
 mapa de estações, propagação, satélites, log e concursos. A ideia é a de um "painel de apps", como o do Xiegu X6100.
 
@@ -19,7 +19,7 @@ a restauração do scope ao sair e **toda a transmissão** ainda não foram test
 
 ## 2. Instalação (5 minutos)
 
-1. Execute `IC7300Station-Setup-0.2.0.exe`. O Windows (SmartScreen) vai avisar "editor desconhecido": o instalador não é
+1. Execute `IC7300Station-Setup-0.3.0.exe`. O Windows (SmartScreen) vai avisar "editor desconhecido": o instalador não é
    assinado. Clique em *Mais informações > Executar assim mesmo* só se você confia na origem.
 2. Na primeira abertura surge o **Assistente de primeiros passos**: indicativo, nome, cidade, grid, porta COM e áudio.
    Ele também pode instalar WSJT-X, JS8Call, Fldigi, Winlink Express e FreeDV pelo `winget` (baixa do site do autor e

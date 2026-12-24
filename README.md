@@ -1,7 +1,30 @@
 # IC-7300 Station
 
-App para Windows que controla o Icom IC-7300 pelo cabo USB (CI-V + áudio), com recursos inspirados no
+App para Windows, macOS e Linux que controla o Icom IC-7300 pelo cabo USB (CI-V + áudio), com recursos inspirados no
 firmware OpenX6100 do Xiegu X6100. O IC-7300 não aceita firmware de terceiros, por isso a solução roda no PC.
+
+![Tela do rádio no IC-7300 Station](docs/img/radio.png)
+
+**Baixar:** [versões para Windows, macOS e Linux](https://github.com/fabiocabrero/radioapp/releases)
+
+| Sistema | Arquivo |
+|---|---|
+| Windows 10/11 | `IC7300Station-Setup-<versão>.exe` |
+| macOS com chip Apple | `IC7300Station-<versão>-macos-arm64.dmg` |
+| macOS com Intel | `IC7300Station-<versão>-macos-x64.dmg` |
+| Linux x86-64 | `IC7300Station-<versão>-linux-x64.AppImage` |
+
+Nenhum arquivo é assinado, então o sistema avisa na primeira abertura:
+
+- **Windows:** *Mais informações > Executar assim mesmo*.
+- **macOS:** arraste para Aplicativos, tente abrir e depois libere em *Ajustes do Sistema > Privacidade e Segurança > Abrir Mesmo Assim*.
+- **Linux:** `chmod +x IC7300Station-*.AppImage` e execute. Para usar a porta USB, seu usuário precisa estar no grupo `dialout`
+  (`sudo usermod -aG dialout $USER` e entrar de novo).
+
+No macOS e no Linux o app passou nos testes automáticos com o simulador, mas **ainda não foi testado com um rádio real**. Ficam só no
+Windows a localização automática e a instalação de programas pelo `winget`.
+
+![Mapa de estações](docs/img/mapa.png)
 
 ## Proposta
 
@@ -93,7 +116,12 @@ Testado com o cliente Hamlib 4 que acompanha o WSJT-X (frequência, modo, PTT, n
   Pontos a validar no rádio: formato dos quadros do scope (0x27), comando de largura do scope e leitura DATA (0x1A 06).
 - Ainda não embutidos: JS8, WSPR, Winlink/ARDOP, SSTV, NAVTEX e CW trainer (veja ROADMAP.md).
 - FT8/FT4 decodificam e transmitem pelo app (ft8_lib, MIT). **A transmissão nunca foi testada com um rádio real**: teste primeiro numa carga fantasma, com o ALC sem acionar. O relógio do PC precisa estar sincronizado (NTP).
-- `ic7300/native/ft8.dll` é gerada por `python build_native.py` (precisa de `pip install ziglang`, só para desenvolver).
+- `ic7300/native/ft8.dll` (`libft8.dylib` no macOS, `libft8.so` no Linux) é gerada por `python build_native.py` (precisa de `pip install ziglang`, só para desenvolver).
+
+## Gerar os executáveis
+
+O GitHub Actions (`.github/workflows/release.yml`) testa e monta os pacotes dos três sistemas. Um `__version__` novo na `main` publica a versão, com os
+arquivos e o `SHA256SUMS.txt`. No próprio computador: `pip install pyinstaller ziglang`, `python build_native.py` e `python installer/build.py`.
 
 ## Instalador para Windows
 

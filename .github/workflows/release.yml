@@ -1,0 +1,105 @@
+# Testa e monta os executáveis para Windows, macOS e Linux. Um número de versão novo em ic7300/__init__.py, na main, publica a versão com os arquivos.
+name: executáveis
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: executaveis-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      nova: ${{ steps.v.outputs.nova }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' ic7300/__init__.py)"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "versão inválida: '$v'"; exit 1; }
+          publicadas="$(gh release list --limit 500 --json tagName --jq '.[].tagName')"
+          if grep -qxF "v$v" <<< "$publicadas"; then nova=false; else nova=true; fi
+          echo "versao=$v" >> "$GITHUB_OUTPUT"; echo "nova=$nova" >> "$GITHUB_OUTPUT"; echo "versão $v, nova: $nova"
+  montar:
+    needs: versao
+    if: github.event_name != 'push' || needs.versao.outputs.nova == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, macos-15-intel, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: bibliotecas do Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq desktop-file-utils libportaudio2 libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 xvfb
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - run: pip install -r requirements.txt pyinstaller ziglang pillow vosk
+      - run: python build_native.py
+      - name: testes
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+      - run: python installer/build.py
+      - name: abre o executável com o simulador (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -PassThru -Wait "$env:TEMP\ic7300_build\dist\IC7300Station\IC7300Station.exe" -ArgumentList "--selftest","$env:RUNNER_TEMP\teste.txt"
+          Get-Content "$env:RUNNER_TEMP\teste.txt"; exit $p.ExitCode
+      - name: abre o executável com o simulador (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          D="$(python -c 'import tempfile; print(tempfile.gettempdir())')/ic7300_build/dist/IC-7300 Station.app"
+          codesign --verify --deep "$D"
+          "$D/Contents/MacOS/IC7300Station" --selftest "$RUNNER_TEMP/teste.txt"; cat "$RUNNER_TEMP/teste.txt"
+      - name: abre o AppImage com o simulador (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get remove -y -qq libportaudio2
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a installer/Output/*.AppImage --selftest "$RUNNER_TEMP/teste.txt"; cat "$RUNNER_TEMP/teste.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: installer/Output/*
+          if-no-files-found: error
+  publicar:
+    if: github.event_name == 'push' && needs.versao.outputs.nova == 'true'
+    needs: [versao, montar]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacotes
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.versao.outputs.versao }}
+        run: |
+          cd pacotes && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+          gh release create "v$VERSAO" * --target "$GITHUB_SHA" --prerelease --title "IC-7300 Station $VERSAO (versão de teste)" --notes-file "../docs/RELEASE-$VERSAO.md"
