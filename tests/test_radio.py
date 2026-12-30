@@ -181,3 +181,66 @@ def test_unreadable_scope_falls_back_to_turning_output_off():
     assert wait_for(lambda: sim._scope_on)
     radio.stop()
     assert sim._scope_on is False and any("scope" in m for m in messages)
+
+
+class FakePort:
+    """Porta serial falsa: `reply(quadro enviado)` decide o que volta do "rádio"."""
+
+    def __init__(self, reply=lambda data: b""):
+        self.reply = reply
+        self._out = __import__("queue").Queue()
+
+    def read(self, size=1):
+        try:
+            return self._out.get(timeout=0.02)
+        except Exception:
+            return b""
+
+    def write(self, data):
+        out = self.reply(data)
+        if out:
+            self._out.put(out)
+
+    def close(self):
+        pass
+
+
+def _connect_fails(port):
+    radio = Radio(port)
+    try:
+        radio.start(timeout=0.5)
+    except ConnectionError as exc:
+        assert not radio.state.connected
+        return str(exc)
+    radio.stop()
+    raise AssertionError("conectou sem resposta do rádio")
+
+
+def test_silent_radio_raises_instead_of_looking_connected():
+    assert "não respondeu nada" in _connect_fails(FakePort())
+
+
+def test_echo_only_points_to_civ_address():
+    assert "eco" in _connect_fails(FakePort(lambda data: data))
+
+
+def test_reply_from_other_address_is_not_taken_as_the_radio():
+    msg = _connect_fails(FakePort(lambda data: civ.build(civ.CONTROLLER_ADDRESS, 0x88, bytes([civ.ACK]))))
+    assert "88h" in msg and "94h" in msg
+
+
+def test_garbage_points_to_baud_rate():
+    assert "baud" in _connect_fails(FakePort(lambda data: b"\x1f\x8a\x03"))
+
+
+def test_lost_radio_is_reported():
+    sim = SimTransport()
+    radio = _connected(sim)
+    messages = []
+    radio.on_message = messages.append
+    sim._handle = lambda f: None              # o rádio para de responder
+    try:
+        assert wait_for(lambda: not radio.state.connected, 4)
+        assert any("parou de responder" in m for m in messages)
+    finally:
+        radio.stop()

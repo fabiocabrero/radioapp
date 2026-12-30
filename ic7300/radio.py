@@ -101,20 +101,62 @@ class Radio:
         self._scope_on = False
         self._scope_touched = False
         self._snapshot_done = False
+        self._basic_read: set[str] = set()  # frequência, modo e DATA já lidos do rádio
         self._scope_reads: dict[int, bytes] = {}
         self.saved_scope: dict = {}
         self._baseline: Optional[tuple] = None
         self.restore_on_exit = False
+        # o que chegou pela porta, para explicar por que o rádio não respondeu
+        self._bytes_seen = 0
+        self._frames_seen = 0
+        self._echo_seen = 0
+        self._other_src: set[int] = set()
 
     # ---- ciclo de vida ----
-    def start(self) -> None:
+    def start(self, timeout: float = 2.0) -> None:
+        """Abre a conversa com o rádio; levanta ConnectionError com o motivo provável se ele não responder."""
         self._stop.clear()
         for target in (self._read_loop, self._poll_loop):
             t = threading.Thread(target=target, daemon=True)
             t.start()
             self._threads.append(t)
         self._send(bytes([civ.CMD_READ_ID, 0x00]))
+        if not self.wait_reply(timeout):
+            reason = self.diagnose()
+            self.stop()
+            raise ConnectionError(reason)
+        self.state.connected = True
+        self.on_state(replace(self.state))
         self.snapshot()  # guarda o estado do rádio antes de qualquer alteração (devolvido ao sair)
+
+    def wait_reply(self, timeout: float) -> bool:
+        end = time.time() + timeout
+        while time.time() < end:
+            if self._last_reply:
+                return True
+            time.sleep(0.02)
+        return bool(self._last_reply)
+
+    def diagnose(self) -> str:
+        addr = f"{self.address:02X}h"
+        if self._other_src:
+            other = ", ".join(f"{a:02X}h" for a in sorted(self._other_src))
+            return (f"Chegaram respostas do endereço CI-V {other}, mas o app está configurado com {addr}. "
+                    f"Ajuste o “Endereço CI-V” nas Configurações para o mesmo do rádio "
+                    f"(no rádio: MENU > SET > Connectors > CI-V > CI-V Address).")
+        if self._echo_seen:
+            return (f"Voltaram só os próprios comandos do app (eco do CI-V), sem resposta do rádio no endereço {addr}. "
+                    f"Confira o “Endereço CI-V” (o padrão do IC-7300 é 94h; no rádio: MENU > SET > Connectors > CI-V > "
+                    f"CI-V Address).")
+        if self._bytes_seen and not self._frames_seen:
+            return ("Chegaram dados ilegíveis pela porta: a velocidade (baud) do app não bate com a do rádio. "
+                    "Use 115200 no app e, no rádio, MENU > SET > Connectors > CI-V > CI-V USB Baud Rate = Auto ou 115200.")
+        return ("O IC-7300 não respondeu nada nesta porta. Confira:\n"
+                "• o rádio está ligado e o cabo USB vai direto ao computador;\n"
+                "• a porta escolhida é a do rádio (Silicon Labs CP210x), e não outra porta COM;\n"
+                "• nenhum outro programa (WSJT-X, flrig, logger) está usando a porta;\n"
+                "• no rádio, MENU > SET > Connectors > CI-V: CI-V USB Port = Unlink from [REMOTE] "
+                "e CI-V USB Baud Rate = Auto ou igual à do app.")
 
     def stop(self) -> None:
         try:
@@ -198,7 +240,7 @@ class Radio:
                         bytes([civ.CMD_SCOPE, civ.SCOPE_MODE, 0x00]), bytes([civ.CMD_SCOPE, civ.SCOPE_SPAN, 0x00])):
             self._send(payload)
         end = time.time() + timeout
-        while time.time() < end and not (len(self._scope_reads) >= 4 and self.state.connected):
+        while time.time() < end and not (len(self._scope_reads) >= 4 and len(self._basic_read) >= 3):
             time.sleep(0.02)
         r, saved = self._scope_reads, {}
         if civ.SCOPE_ON_OFF in r and r[civ.SCOPE_ON_OFF]:
@@ -211,7 +253,7 @@ class Radio:
             saved["span"] = civ.bcd_to_freq(r[civ.SCOPE_SPAN][-5:])
         self.saved_scope = saved
         st = self.state
-        self._baseline = (st.freq, st.mode, st.data_mode, st.filter) if st.connected else None
+        self._baseline = (st.freq, st.mode, st.data_mode, st.filter) if len(self._basic_read) >= 3 else None
         if len(saved) < 4:
             self.on_message("Não consegui ler toda a configuração do scope do rádio; ao sair só a saída do scope será desligada.")
 
@@ -239,9 +281,15 @@ class Radio:
             except Exception as exc:  # porta desconectada
                 self.on_message(f"Erro de leitura: {exc}")
                 break
+            self._bytes_seen += len(chunk)
             for frame in self._parser.feed(chunk):
+                self._frames_seen += 1
                 if frame.src == self.controller:
+                    self._echo_seen += 1
                     continue  # eco
+                if frame.src != self.address or frame.dst not in (self.controller, 0x00):
+                    self._other_src.add(frame.src)
+                    continue  # outro aparelho no barramento, ou endereço CI-V diferente do configurado
                 self._handle(frame)
 
     def _poll_loop(self) -> None:
@@ -261,14 +309,18 @@ class Radio:
                     for name in ("af", "rf", "sql", "power", "key_speed"):
                         self._send(bytes([civ.CMD_LEVEL, civ.LEVELS[name]]))
             except Exception as exc:
-                self.on_message(f"Erro de escrita: {exc}")
+                self.on_message(f"Erro de escrita: {exc} (cabo USB desligado ou rádio desligado?)")
+                self.state.connected = False
+                self.on_state(replace(self.state))
                 break
             tick += 1
             self._stop.wait(0.12)
             alive = time.time() - self._last_reply < 2.0
-            if alive != self.state.connected:
+            if alive != self.state.connected and not self._stop.is_set():
                 self.state.connected = alive
                 self.on_state(replace(self.state))
+                if not alive:
+                    self.on_message("O rádio parou de responder ao CI-V. Confira o cabo USB e se o rádio está ligado.")
 
     def _handle(self, frame: civ.Frame) -> None:
         self._last_reply = time.time()
@@ -280,11 +332,14 @@ class Radio:
             return
         if cmd in (civ.CMD_FREQ_NOTIFY, civ.CMD_READ_FREQ) and len(data) >= 5:
             st.freq = civ.bcd_to_freq(data)
+            self._basic_read.add("freq")
         elif cmd in (civ.CMD_MODE_NOTIFY, civ.CMD_READ_MODE) and data:
+            self._basic_read.add("mode")
             st.mode = civ.MODES.get(data[0], st.mode)
             if len(data) > 1:
                 st.filter = data[1]
         elif cmd == civ.CMD_MENU and len(data) >= 3 and data[0] == 0x06:
+            self._basic_read.add("data")
             st.data_mode = bool(data[1])
             if 1 <= data[2] <= 3:  # com DATA desligado o IC-7300 responde filtro 00: mantém o filtro já conhecido
                 st.filter = data[2]

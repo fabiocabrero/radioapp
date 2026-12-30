@@ -153,7 +153,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "ptt": lambda on: self.radio.set_ptt(on) if self.radio else None,
             "send_cw": lambda t: self.radio.send_cw(self._expand_macro(t)) if self.radio else None,
             "stop_cw": lambda: self.radio.stop_cw() if self.radio else None,
-            "connected": lambda: self.radio is not None,
+            "connected": lambda: self.radio is not None and self.state.connected,
             "sim": lambda: self.chk_sim.isChecked(),
             "tx_guard": self._tx_guard,
             "message": self.bridge.message.emit,
@@ -1133,12 +1133,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.settings.civ_address = addr
         self.settings.save()
         applog.log.info("Conectando: %s, %s baud, endereço %02Xh", type(transport).__name__, self.cb_baud.currentText(), addr)
-        self.radio = Radio(transport, address=addr)
-        self.radio.on_state = self.bridge.state.emit
-        self.radio.on_scope = self.bridge.scope.emit
-        self.radio.on_message = self.bridge.message.emit
-        self.radio.restore_on_exit = self.chk_restore.isChecked()
-        self.radio.start()
+        radio = Radio(transport, address=addr)
+        radio.on_state = self.bridge.state.emit
+        radio.on_scope = self.bridge.scope.emit
+        radio.on_message = self.bridge.message.emit
+        radio.restore_on_exit = self.chk_restore.isChecked()
+        self.lbl_status.setText("● Conectando…")
+        self.lbl_status.setStyleSheet("color:#ffa726")
+        QtWidgets.QApplication.processEvents()
+        try:
+            radio.start()
+        except ConnectionError as exc:
+            applog.log.error("Conexão: sem resposta do rádio: %s", exc)
+            self._disconnect()
+            QtWidgets.QMessageBox.warning(self, "Sem resposta do IC-7300", str(exc))
+            return
+        self.radio = radio
         self.radio.set_scope(True, civ.SCOPE_SPANS_HZ[self.cb_span.currentIndex()])
         self._start_audio()
         self.btn_connect.setText("Desconectar")
@@ -1222,6 +1232,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if st.connected:
             self.lbl_status.setText("● Conectado")
             self.lbl_status.setStyleSheet("color:#66bb6a")
+        elif not self.radio:
+            self.lbl_status.setText("● Desconectado")
+            self.lbl_status.setStyleSheet("color:#ef5350")
         else:
             self.lbl_status.setText("● Sem resposta do rádio")
             self.lbl_status.setStyleSheet("color:#ffa726")
