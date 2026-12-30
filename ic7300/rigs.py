@@ -276,12 +276,20 @@ class HamlibRig:
             self.set_freq(freq)
 
     # ---- leitura ----
+    def _read(self, text: str, lines: int = 1) -> list[str]:
+        """Como `_cmd`, mas um 'RPRT' de erro no lugar do valor vira ConnectionError legível."""
+        out = self._cmd(text, lines)
+        if out and out[0].startswith("RPRT"):
+            raise ConnectionError(f"o rigctld não conseguiu falar com o rádio ({out[0]}); "
+                                  "confira a porta serial, a velocidade e o modelo, e se o rádio está ligado")
+        return out
+
     def _read_basic(self) -> None:
         st = self.state
-        st.freq = int(float(self._cmd("f")[0]))
-        mode, _pb = self._cmd("m", 2)
+        st.freq = int(float(self._read("f")[0]))
+        mode, _pb = self._read("m", 2)
         st.mode, st.data_mode = _FROM_HAMLIB.get(mode.upper(), ("USB", False))
-        st.ptt = self._cmd("t")[0].strip() == "1"
+        st.ptt = self._read("t")[0].strip() == "1"
         st.connected = True
 
     def _read_meters(self, slow: bool) -> None:
